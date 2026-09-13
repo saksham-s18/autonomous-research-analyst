@@ -1,0 +1,39 @@
+.rp {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.rp__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.rp__label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.rp__track {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rp__track-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.rp__track-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-faint);
+}

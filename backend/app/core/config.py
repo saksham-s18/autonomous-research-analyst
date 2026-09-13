@@ -57,6 +57,29 @@ class Settings(BaseSettings):
         description="Redis connection URL.",
     )
 
+    primary_provider: str = Field(
+        default="groq",
+        description="Primary LLM provider (groq, openai, gemini, ollama).",
+    )
+    fallback_provider: str = Field(
+        default="openai",
+        description="Fallback LLM provider (openai, groq, gemini, ollama).",
+    )
+    evidence_provider: str | None = Field(
+        default=None,
+        description="Dedicated LLM provider for evidence extraction (e.g. ollama). Defaults to primary_provider if not set.",
+    )
+
+    groq_api_key: str | None = None
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_timeout: float = 30.0
+
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_api_key: str | None = "ollama"
+    ollama_model: str = "gpt-oss:20b"
+    ollama_timeout: float = 120.0
+
     llm_api_key: str | None = None
     llm_base_url: str | None = None
     llm_model: str = "gpt-4o-mini"
@@ -66,6 +89,7 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     openai_model: str = "gpt-5-mini"
     openai_timeout: float = 30.0
+    evidence_max_input_chars: int = 4000
     
     @property
     def cors_origins_list(self) -> list[str]:
@@ -83,6 +107,26 @@ class Settings(BaseSettings):
             raise ValueError("LLM_API_KEY is not configured.")
 
         return self.llm_api_key
+
+    def require_groq_api_key(self) -> str:
+        """Return the configured Groq API key or raise a clear error."""
+
+        if not self.groq_api_key:
+            raise ValueError("GROQ_API_KEY is not configured.")
+
+        return self.groq_api_key
+
+    def require_openai_api_key(self) -> str:
+        """Return the configured OpenAI API key or raise a clear error."""
+
+        if not self.openai_api_key:
+            raise ValueError("OPENAI_API_KEY is not configured.")
+
+        return self.openai_api_key
+
+    def require_ollama_api_key(self) -> str:
+        """Return the configured Ollama API key or default placeholder."""
+        return self.ollama_api_key or "ollama"
 
 
 @lru_cache

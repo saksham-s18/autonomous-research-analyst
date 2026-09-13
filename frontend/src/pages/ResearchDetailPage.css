@@ -1,0 +1,190 @@
+.detail {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-8) var(--space-20);
+}
+
+.detail--centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  min-height: 50dvh;
+  text-align: center;
+}
+
+/* ── Breadcrumb ───────────────────────────────────────── */
+.detail__breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-8);
+  font-size: var(--text-sm);
+}
+
+.detail__breadcrumb-link {
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.detail__breadcrumb-link:hover {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.detail__breadcrumb-sep {
+  color: var(--color-text-faint);
+}
+
+.detail__breadcrumb-current {
+  color: var(--color-text-faint);
+}
+
+/* ── Header ───────────────────────────────────────────── */
+.detail__header {
+  margin-bottom: var(--space-10);
+  max-width: var(--content-width);
+}
+
+.detail__header-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.detail__date {
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+
+.detail__question {
+  font-family: var(--font-serif);
+  font-size: var(--text-3xl);
+  font-weight: 500;
+  color: var(--color-text);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+/* ── Progress ─────────────────────────────────────────── */
+.detail__progress {
+  max-width: var(--content-width);
+  margin-bottom: var(--space-10);
+}
+
+.detail__wait {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+/* ── Failed ───────────────────────────────────────────── */
+.detail__failed {
+  max-width: var(--content-width);
+  padding: var(--space-5) var(--space-6);
+  background: var(--color-error-bg);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--color-error);
+  margin-bottom: var(--space-8);
+}
+
+.detail__failed-reason {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ── Loading / Error ──────────────────────────────────── */
+.detail__loading-label {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.detail__error {
+  max-width: 480px;
+  padding: var(--space-5) var(--space-6);
+  background: var(--color-error-bg);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--color-error);
+  text-align: left;
+}
+
+/* ── Sections ─────────────────────────────────────────── */
+.detail__section {
+  margin-bottom: var(--space-12);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-10);
+}
+
+.detail__section--report {
+  max-width: var(--content-width);
+}
+
+.detail__section-heading {
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
+  margin-bottom: var(--space-6);
+}
+
+/* ── Empty ────────────────────────────────────────────── */
+.detail__empty {
+  font-size: var(--text-base);
+  color: var(--color-text-muted);
+  padding: var(--space-8) 0;
+}
+
+/* ── Footer ───────────────────────────────────────────── */
+.detail__footer {
+  margin-top: var(--space-16);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.detail__id {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+
+/* ── Responsive ──────────────────────────────────────── */
+@media (max-width: 768px) {
+  .detail {
+    padding: var(--space-6) var(--space-4) var(--space-16);
+  }
+
+  .detail__question {
+    font-size: var(--text-2xl);
+  }
+}
+
+/* ── Print ────────────────────────────────────────────── */
+@media print {
+  .detail {
+    padding: 0;
+    max-width: none;
+  }
+
+  .detail__breadcrumb,
+  .detail__footer {
+    display: none;
+  }
+
+  .detail__section {
+    break-inside: avoid;
+  }
+}

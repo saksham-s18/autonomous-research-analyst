@@ -198,7 +198,7 @@ async def test_research_workflow_runs(
 
     result = await graph.ainvoke(state)
 
-    assert result["status"] == "synthesizing"
+    assert result["status"] == "completed"
     assert result["question"] == "What are the effects of AI automation?"
 
     assert result["research_plan"]["goal"] == (
@@ -478,7 +478,7 @@ async def test_synthesis_detects_conflicts(
 
     result = await nodes.synthesis_node(state)
 
-    assert result["status"] == "synthesizing"
+    assert result["status"] == "completed"
     assert len(result["conflicts"]) == 1
 
     conflict = result["conflicts"][0]
@@ -611,7 +611,7 @@ async def test_research_workflow_generates_follow_up(
 
     result = await graph.ainvoke(state)
 
-    assert result["status"] == "synthesizing"
+    assert result["status"] == "completed"
 
     assert result["draft_report"] == "Synthesized research report."
     assert result["final_report"] == (
@@ -724,7 +724,7 @@ async def test_synthesis_node_persists_generated_report(
 
     result = await nodes.synthesis_node(state)
 
-    assert result["status"] == "synthesizing"
+    assert result["status"] == "completed"
     assert result["draft_report"] == "Synthesized research report."
     assert result["final_report"] == (
     "Synthesized research report."
@@ -831,6 +831,88 @@ async def test_synthesis_node_handles_synthesis_agent_failure(
     assert result["current_subquestion"] is None
     assert result["conflicts"] is not None
     assert result["sufficiency_score"] is not None
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_handles_synthesis_agent_value_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Synthesis ValueError (e.g. unknown evidence IDs) should be recorded instead of crashing."""
+
+    class FailingSynthesisAgent:
+        async def synthesize(
+            self,
+            question: str,
+            evidence: list,
+            conflicts: list,
+        ):
+            raise ValueError("Synthesis referenced unknown evidence IDs: ['E99']")
+
+    monkeypatch.setattr(
+        nodes,
+        "create_conflict_agent",
+        lambda: FakeConflictAgent(),
+    )
+    monkeypatch.setattr(
+        nodes,
+        "create_synthesis_agent",
+        lambda: FailingSynthesisAgent(),
+    )
+
+    state = {
+        "research_id": str(uuid4()),
+        "question": "What are the effects of AI automation?",
+        "status": "researching",
+        "research_plan": {
+            "goal": "What are the effects of AI automation?",
+            "subquestions": ["What are the employment effects?"],
+        },
+        "current_subquestion": None,
+        "completed_subquestions": ["What are the employment effects?"],
+        "follow_up_subquestions": [],
+        "research_iterations": 1,
+        "max_research_iterations": 3,
+        "evidence": [
+            {
+                "evidence_id": "E1",
+                "subquestion": "What are the employment effects?",
+                "claim": "AI impacts jobs.",
+                "supporting_text": "Automation impacts certain job sectors.",
+                "source_url": "https://example.com/source1",
+                "relevance": 0.90,
+                "confidence": 0.85,
+                "evidence_score": 0.87,
+            },
+            {
+                "evidence_id": "E2",
+                "subquestion": "What are the employment effects?",
+                "claim": "AI can create new jobs.",
+                "supporting_text": "New roles can emerge around AI systems.",
+                "source_url": "https://example.com/source2",
+                "relevance": 0.85,
+                "confidence": 0.80,
+                "evidence_score": 0.82,
+            },
+        ],
+        "sources": [],
+        "citations": [],
+        "source_failures": [],
+        "retry_urls": [],
+        "conflicts": [],
+        "draft_report": None,
+        "final_report": None,
+        "confidence": None,
+        "sufficiency_score": None,
+        "sufficiency_reasons": [],
+        "error": None,
+    }
+
+    result = await nodes.synthesis_node(state)
+
+    assert result["status"] == "synthesis_failed"
+    assert result["draft_report"] is None
+    assert result["final_report"] is None
+    assert "Synthesis referenced unknown evidence IDs" in result["error"]
 
 
 @pytest.mark.asyncio
@@ -1062,3 +1144,57 @@ async def test_research_workflow_retries_failed_source_successfully(
     assert evidence_agent.attempts >= 2
     assert result["retry_urls"] == []
     assert len(result["sources"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_research_node_discards_zero_relevance_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Evidence with relevance <= 0.0 must be discarded and not enter state['evidence']."""
+    monkeypatch.setattr(
+        nodes,
+        "create_research_agent",
+        lambda: FakeResearchAgent(),
+    )
+    monkeypatch.setattr(
+        nodes,
+        "HttpSourceFetcher",
+        FakeFetcher,
+    )
+    monkeypatch.setattr(
+        nodes,
+        "create_evidence_agent",
+        lambda: FakeEvidenceAgent(relevance=0.0),
+    )
+
+    state = {
+        "research_id": str(uuid4()),
+        "question": "What are the effects of AI automation?",
+        "status": "researching",
+        "research_plan": {
+            "goal": "What are the effects of AI automation?",
+            "subquestions": ["What are the employment effects?"],
+        },
+        "current_subquestion": "What are the employment effects?",
+        "completed_subquestions": [],
+        "follow_up_subquestions": [],
+        "research_iterations": 0,
+        "max_research_iterations": 3,
+        "evidence": [],
+        "sources": [],
+        "citations": [],
+        "source_failures": [],
+        "retry_urls": [],
+        "conflicts": [],
+        "draft_report": None,
+        "final_report": None,
+        "confidence": None,
+        "sufficiency_score": None,
+        "sufficiency_reasons": [],
+        "error": None,
+    }
+
+    result = await nodes.research_node(state)
+
+    assert result["evidence"] == []
+

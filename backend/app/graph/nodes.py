@@ -9,8 +9,10 @@ from app.agents.evidence import EvidenceAgent
 from app.agents.planner import PlannerAgent
 from app.agents.researcher import ResearchAgent
 from app.agents.synthesis import SynthesisAgent
+from app.core.config import settings
 from app.graph.state import ResearchState
 from app.llm.factory import (
+    create_evidence_llm_client,
     create_fallback_llm_client,
     create_primary_llm_client,
 )
@@ -19,6 +21,7 @@ from app.tools.citations import (
     build_citations,
     map_findings_to_citations,
 )
+from app.tools.content_cleaner import clean_and_budget_content
 from app.tools.evidence_ranking import calculate_evidence_score, rank_evidence
 from app.tools.factory import create_search_tool
 from app.tools.follow_up import generate_follow_up_question
@@ -164,7 +167,7 @@ def create_evidence_agent() -> EvidenceAgent:
     """Create the configured evidence extraction agent."""
 
     llm_client = ResilientLLMClient(
-        primary=create_primary_llm_client(),
+        primary=create_evidence_llm_client(),
         fallback=create_fallback_llm_client(),
     )
 
@@ -291,11 +294,28 @@ async def research_node(state: ResearchState) -> ResearchState:
             )
             continue
 
+        prepared = clean_and_budget_content(
+            content=content,
+            max_chars=settings.evidence_max_input_chars,
+        )
+
+        logger.info(
+            "evidence_content_prepared",
+            extra={
+                "research_id": str(state.get("research_id")),
+                "url": result["url"],
+                "original_content_chars": prepared.original_chars,
+                "cleaned_content_chars": prepared.cleaned_chars,
+                "final_content_chars": prepared.final_chars,
+                "truncated": prepared.truncated,
+            },
+        )
+
         try:
             extracted = await evidence_agent.extract(
                 subquestion=current,
                 source_url=result["url"],
-                content=content,
+                content=prepared.text,
             )
 
         except RuntimeError as exc:
@@ -322,6 +342,17 @@ async def research_node(state: ResearchState) -> ResearchState:
 
         if result["url"] in state["retry_urls"]:
             successful_retry_urls.add(result["url"])
+
+        if extracted.relevance <= 0.0:
+            logger.info(
+                "evidence_discarded_zero_relevance",
+                extra={
+                    "research_id": str(state.get("research_id")),
+                    "url": result["url"],
+                    "relevance": extracted.relevance,
+                },
+            )
+            continue
 
         source_quality = assess_source_quality(result["url"])
 
@@ -531,7 +562,7 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
             evidence=state["evidence"],
             conflicts=conflicts,
         )
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         logger.warning(
             "synthesis_generation_failed",
             extra={
@@ -574,7 +605,7 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
 
     return {
         **state,
-        "status": "synthesizing",
+        "status": "completed",
 
         "current_subquestion": None,
         "draft_report": result.executive_summary,

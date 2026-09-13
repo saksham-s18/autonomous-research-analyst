@@ -30,11 +30,13 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Node
+# Node / Frontend
 node_modules/
 .next/
 out/
 dist/
+frontend/dist/
+frontend/coverage/
 
 # Logs
 *.log
@@ -47,3 +49,10 @@ dist/
 *.db
 *.sqlite
 *.sqlite3
+
+# Build artifacts
+*.egg-info/
+build/
+
+# Scratch & benchmark files
+scratch/

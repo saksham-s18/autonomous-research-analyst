@@ -70,6 +70,7 @@ class SynthesisAgent:
 
         evidence_text = "\n\n".join(
             (
+                f"ID: {item['evidence_id']}\n"
                 f"Claim: {item['claim']}\n"
                 f"Supporting text: {item['supporting_text']}\n"
                 f"Source: {item['source_url']}\n"
@@ -78,6 +79,7 @@ class SynthesisAgent:
             )
             for item in evidence
         )
+
 
         conflicts_text = "\n\n".join(
             (

@@ -27,6 +27,14 @@ class ResearchResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    # Evidence-rich fields — present once research completes.
+    # All nullable; existing clients are unaffected.
+    research_plan: dict | None = None
+    evidence: list | None = None
+    findings: list | None = None
+    citations: list | None = None
+    conflicts: list | None = None
+
 class ResearchProgress(BaseModel):
     """Progress information for a research workflow."""
 

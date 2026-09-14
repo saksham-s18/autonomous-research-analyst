@@ -90,6 +90,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5-mini"
     openai_timeout: float = 30.0
     evidence_max_input_chars: int = 4000
+    evidence_max_concurrency: int = 1
     
     @property
     def cors_origins_list(self) -> list[str]:

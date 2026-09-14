@@ -1,5 +1,4 @@
-"""Nodes used by the research workflow."""
-
+import asyncio
 import logging
 
 import httpx
@@ -24,6 +23,7 @@ from app.tools.citations import (
 from app.tools.content_cleaner import clean_and_budget_content
 from app.tools.evidence_ranking import calculate_evidence_score, rank_evidence
 from app.tools.factory import create_search_tool
+from app.tools.fetch import SourceFetcher
 from app.tools.follow_up import generate_follow_up_question
 from app.tools.http_fetcher import HttpSourceFetcher
 from app.tools.report_formatter import format_report_with_citations
@@ -268,93 +268,130 @@ async def research_node(state: ResearchState) -> ResearchState:
     source_failures = []
     successful_retry_urls = set()
 
-    for result in results:
-        try:
-            content = await fetcher.fetch(result["url"])
+    concurrency_limit = max(1, settings.evidence_max_concurrency)
+    semaphore = asyncio.Semaphore(concurrency_limit)
 
-        except httpx.HTTPError as exc:
-            error_type, error_message, retryable = (
-                classify_source_failure("fetch", exc)
-            )
-
-            source_failures.append(
-                {
-                    "url": result["url"],
-                    "stage": "fetch",
-                    "error_type": error_type,
-                    "error_message": error_message,
-                    "retryable": retryable,
+    async def _process_single_source(
+        idx: int,
+        result: dict,
+        source_fetcher: SourceFetcher,
+    ) -> dict:
+        async with semaphore:
+            url = result["url"]
+            try:
+                content = await source_fetcher.fetch(url)
+            except httpx.HTTPError as exc:
+                error_type, error_message, retryable = (
+                    classify_source_failure("fetch", exc)
+                )
+                logger.warning(
+                    "Failed to fetch source %s: %s",
+                    url,
+                    error_message,
+                )
+                return {
+                    "index": idx,
+                    "url": url,
+                    "failure": {
+                        "url": url,
+                        "stage": "fetch",
+                        "error_type": error_type,
+                        "error_message": error_message,
+                        "retryable": retryable,
+                    },
+                    "extracted": None,
                 }
+
+            prepared = clean_and_budget_content(
+                content=content,
+                max_chars=settings.evidence_max_input_chars,
             )
 
-            logger.warning(
-                "Failed to fetch source %s: %s",
-                result["url"],
-                error_message,
+            logger.info(
+                "evidence_content_prepared",
+                extra={
+                    "research_id": str(state.get("research_id")),
+                    "url": url,
+                    "original_content_chars": prepared.original_chars,
+                    "cleaned_content_chars": prepared.cleaned_chars,
+                    "final_content_chars": prepared.final_chars,
+                    "truncated": prepared.truncated,
+                },
             )
+
+            try:
+                extracted = await evidence_agent.extract(
+                    subquestion=current,
+                    source_url=url,
+                    content=prepared.text,
+                )
+                return {
+                    "index": idx,
+                    "url": url,
+                    "failure": None,
+                    "extracted": extracted,
+                }
+            except RuntimeError as exc:
+                error_type, error_message, retryable = (
+                    classify_source_failure("extract", exc)
+                )
+                logger.warning(
+                    "Failed to extract evidence from %s: %s",
+                    url,
+                    error_message,
+                )
+                return {
+                    "index": idx,
+                    "url": url,
+                    "failure": {
+                        "url": url,
+                        "stage": "extract",
+                        "error_type": error_type,
+                        "error_message": error_message,
+                        "retryable": retryable,
+                    },
+                    "extracted": None,
+                }
+
+    tasks = [
+        _process_single_source(idx, r, fetcher)
+        for idx, r in enumerate(results)
+    ]
+    processed_items = await asyncio.gather(*tasks, return_exceptions=True)
+
+    valid_items = []
+    for item in processed_items:
+        if isinstance(item, dict):
+            valid_items.append(item)
+        elif isinstance(item, Exception):
+            logger.error("Unexpected error in concurrent evidence extraction: %s", item)
+
+    valid_items.sort(key=lambda x: x["index"])
+
+    for item in valid_items:
+        url = item["url"]
+        failure = item["failure"]
+        extracted = item["extracted"]
+
+        if failure is not None:
+            source_failures.append(failure)
             continue
 
-        prepared = clean_and_budget_content(
-            content=content,
-            max_chars=settings.evidence_max_input_chars,
-        )
-
-        logger.info(
-            "evidence_content_prepared",
-            extra={
-                "research_id": str(state.get("research_id")),
-                "url": result["url"],
-                "original_content_chars": prepared.original_chars,
-                "cleaned_content_chars": prepared.cleaned_chars,
-                "final_content_chars": prepared.final_chars,
-                "truncated": prepared.truncated,
-            },
-        )
-
-        try:
-            extracted = await evidence_agent.extract(
-                subquestion=current,
-                source_url=result["url"],
-                content=prepared.text,
-            )
-
-        except RuntimeError as exc:
-            error_type, error_message, retryable = (
-                classify_source_failure("extract", exc)
-            )
-
-            source_failures.append(
-                {
-                    "url": result["url"],
-                    "stage": "extract",
-                    "error_type": error_type,
-                    "error_message": error_message,
-                    "retryable": retryable,
-                }
-            )
-
-            logger.warning(
-                "Failed to extract evidence from %s: %s",
-                result["url"],
-                error_message,
-            )
-            continue
-
-        if result["url"] in state["retry_urls"]:
-            successful_retry_urls.add(result["url"])
+        if url in state["retry_urls"]:
+            successful_retry_urls.add(url)
 
         if extracted.relevance <= 0.0:
             logger.info(
                 "evidence_discarded_zero_relevance",
                 extra={
                     "research_id": str(state.get("research_id")),
-                    "url": result["url"],
+                    "url": url,
                     "relevance": extracted.relevance,
                 },
             )
             continue
 
-        source_quality = assess_source_quality(result["url"])
+        source_quality = assess_source_quality(url)
 
         evidence_score = calculate_evidence_score(
             relevance=extracted.relevance,
@@ -368,7 +405,7 @@ async def research_node(state: ResearchState) -> ResearchState:
                 "subquestion": current,
                 "claim": extracted.claim,
                 "supporting_text": extracted.supporting_text,
-                "source_url": result["url"],
+                "source_url": url,
                 "relevance": extracted.relevance,
                 "confidence": extracted.confidence,
                 "evidence_score": evidence_score,

@@ -91,6 +91,36 @@ class Settings(BaseSettings):
     openai_timeout: float = 30.0
     evidence_max_input_chars: int = 4000
     evidence_max_concurrency: int = 1
+
+    # Outbound fetch security limits (SSRF guard + response budgets)
+    fetch_timeout_seconds: float = 15.0
+    fetch_max_redirects: int = 5
+    fetch_max_response_bytes: int = 5_000_000
+    fetch_allowed_ports: str = "80,443"
+    fetch_allow_private_networks: bool = Field(
+        default=False,
+        description=(
+            "Allow outbound fetches to private/loopback addresses. "
+            "Only enable for isolated local development."
+        ),
+    )
+    fetch_allowed_content_types: str = (
+        "text/html,application/xhtml+xml,text/plain,text/markdown,"
+        "application/json,application/xml,text/xml,"
+        "application/rss+xml,application/atom+xml"
+    )
+
+    @property
+    def fetch_allowed_ports_set(self) -> frozenset[int]:
+        """Return configured outbound ports as an integer set."""
+
+        ports = {
+            int(item.strip())
+            for item in self.fetch_allowed_ports.split(",")
+            if item.strip()
+        }
+
+        return frozenset(ports) if ports else frozenset({80, 443})
     
     @property
     def cors_origins_list(self) -> list[str]:

@@ -61,9 +61,15 @@ export function ReportBody({ markdown }: ReportBodyProps) {
 interface FindingsPanelProps {
   findings: Finding[];
   confidence: number | null;
+  /** Citation numbers per finding, aligned by index with `findings`. */
+  findingCitations?: number[][] | null;
 }
 
-export function FindingsPanel({ findings, confidence }: FindingsPanelProps) {
+export function FindingsPanel({
+  findings,
+  confidence,
+  findingCitations,
+}: FindingsPanelProps) {
   if (findings.length === 0) return null;
   return (
     <section className="ep-section" aria-labelledby="findings-heading">
@@ -74,12 +80,46 @@ export function FindingsPanel({ findings, confidence }: FindingsPanelProps) {
         {confidence != null && <ConfidenceMeter value={confidence} />}
       </div>
       <ol className="findings-list">
-        {findings.map((f, i) => (
-          <li key={asString(f.id) || i} className="finding-item">
-            <span className="finding-item__num">{i + 1}</span>
-            <p className="finding-item__content">{asString(f.content)}</p>
-          </li>
-        ))}
+        {findings.map((f, i) => {
+          const claim = asString(f.claim) || asString(f.content);
+          const evidenceIds = Array.isArray(f.evidence_ids)
+            ? f.evidence_ids
+            : Array.isArray(f.supporting_evidence_ids)
+              ? f.supporting_evidence_ids
+              : [];
+          const citations = Array.isArray(findingCitations?.[i])
+            ? (findingCitations[i] as number[])
+            : [];
+
+          return (
+            <li key={asString(f.id) || i} className="finding-item">
+              <span className="finding-item__num">{i + 1}</span>
+              <div className="finding-item__body">
+                <p className="finding-item__content">{claim}</p>
+                {(citations.length > 0 || evidenceIds.length > 0) && (
+                  <div className="finding-item__tags">
+                    {citations.length > 0 && (
+                      <span className="finding-item__tag-label">Citations:</span>
+                    )}
+                    {citations.map((citation) => (
+                      <span key={`c${citation}`} className="finding-item__tag">
+                        [{citation}]
+                      </span>
+                    ))}
+                    {evidenceIds.length > 0 && (
+                      <span className="finding-item__tag-label">Traceable Evidence:</span>
+                    )}
+                    {evidenceIds.map((eid) => (
+                      <span key={eid} className="finding-item__tag">
+                        [{eid}]
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

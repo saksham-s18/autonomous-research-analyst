@@ -60,6 +60,7 @@ export function ResearchDetailPage() {
 
   // Extract evidence-rich fields, with safe empty fallbacks
   const findings = session.findings ?? [];
+  const findingCitations = session.finding_citations ?? [];
   const evidence = session.evidence ?? [];
   const citations = session.citations ?? [];
   const conflicts = session.conflicts ?? [];
@@ -129,7 +130,11 @@ export function ResearchDetailPage() {
           {/* ── Findings (above the fold) ─────────────── */}
           {hasFindings && (
             <section className="detail__section">
-              <FindingsPanel findings={findings} confidence={session.confidence} />
+              <FindingsPanel
+                findings={findings}
+                confidence={session.confidence}
+                findingCitations={findingCitations}
+              />
             </section>
           )}
 

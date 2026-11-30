@@ -18,6 +18,7 @@ const MOCK_SESSION: ResearchSession = {
   research_plan: null,
   evidence: null,
   findings: null,
+  finding_citations: null,
   citations: null,
   conflicts: null,
 };

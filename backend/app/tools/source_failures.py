@@ -2,12 +2,23 @@
 
 import httpx
 
+from app.tools.url_guard import UrlGuardError
+
 
 def classify_source_failure(
     stage: str,
     exc: Exception,
 ) -> tuple[str, str, bool]:
     """Return error type, message, and retryability."""
+
+    if isinstance(exc, UrlGuardError):
+        # Security policy rejections are terminal: repeating the request
+        # cannot change the verdict and would only multiply probe attempts.
+        return (
+            exc.reason,
+            exc.user_message,
+            False,
+        )
 
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = exc.response.status_code

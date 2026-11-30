@@ -32,6 +32,7 @@ class ResearchResponse(BaseModel):
     research_plan: dict | None = None
     evidence: list | None = None
     findings: list | None = None
+    finding_citations: list | None = None
     citations: list | None = None
     conflicts: list | None = None
 

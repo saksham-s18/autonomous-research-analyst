@@ -97,6 +97,8 @@ export interface ResearchSession {
   research_plan: ResearchPlan | null;
   evidence: EvidenceItem[] | null;
   findings: Finding[] | null;
+  /** Citation numbers for each finding, positionally aligned with `findings`. */
+  finding_citations: number[][] | null;
   citations: Citation[] | null;
   conflicts: Conflict[] | null;
 }

@@ -5,6 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth import router as auth_router
 from app.api.research import router as research_router
 from app.core.config import get_settings
 from app.core.exceptions import AppException
@@ -31,6 +32,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.include_router(
+    auth_router,
+    prefix=settings.api_v1_prefix,
+)
 app.include_router(
     research_router,
     prefix=settings.api_v1_prefix,
@@ -94,6 +99,9 @@ async def app_exception_handler(
     )
 
 
+from fastapi.encoders import jsonable_encoder
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
     request: Request,
@@ -114,7 +122,7 @@ async def validation_exception_handler(
             "error": {
                 "code": "VALIDATION_ERROR",
                 "message": "The request contains invalid data.",
-                "details": exc.errors(),
+                "details": jsonable_encoder(exc.errors()),
             }
         },
     )

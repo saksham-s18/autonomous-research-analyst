@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,6 +34,10 @@ class Settings(BaseSettings):
         description="Enable debug mode.",
     )
 
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
     api_v1_prefix: str = Field(
         default="/api",
         description="Base API prefix.",
@@ -56,6 +60,38 @@ class Settings(BaseSettings):
     redis_url: str = Field(
         description="Redis connection URL.",
     )
+
+    # Authentication & Session Settings
+    session_cookie_name: str = Field(
+        default="ara_session",
+        description="Name of the HTTP-only session cookie.",
+    )
+    session_expire_days: int = Field(
+        default=14,
+        description="Session validity duration in days.",
+    )
+    verification_token_expire_hours: int = Field(
+        default=24,
+        description="Email verification token expiration in hours.",
+    )
+    frontend_base_url: str = Field(
+        default="http://localhost:5173",
+        description="Base URL of frontend application for verification links.",
+    )
+
+    # Email Delivery Settings
+    email_provider: str = Field(
+        default="console",
+        description="Email delivery provider (console or smtp).",
+    )
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str = "noreply@autonomous-research.internal"
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_timeout: float = 15.0
 
     primary_provider: str = Field(
         default="groq",
@@ -122,6 +158,22 @@ class Settings(BaseSettings):
 
         return frozenset(ports) if ports else frozenset({80, 443})
     
+    @model_validator(mode="after")
+    def _require_real_email_delivery_in_production(self) -> "Settings":
+        """Refuse console email delivery in production so tokens are never printed."""
+
+        if not self.is_production:
+            return self
+
+        if self.email_provider.strip().lower() != "smtp" or not self.smtp_host:
+            raise ValueError(
+                "EMAIL_PROVIDER must be 'smtp' and SMTP_HOST must be set when "
+                "ENVIRONMENT=production; console delivery prints verification "
+                "tokens and is not allowed."
+            )
+
+        return self
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Return CORS origins as a cleaned list."""

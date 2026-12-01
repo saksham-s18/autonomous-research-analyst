@@ -29,10 +29,12 @@ class ResearchService:
     async def create_research_session(
         self,
         question: str,
+        *,
+        user_id: UUID,
     ) -> ResearchSession:
-        """Create a new research session."""
+        """Create a new research session owned by ``user_id``."""
 
-        return await self.repository.create(question)
+        return await self.repository.create(question, user_id=user_id)
 
 
     async def run_research(
@@ -46,7 +48,9 @@ class ResearchService:
             extra={"research_id": str(research_id)},
         )
 
-        research_session = await self.get_research_session(research_id)
+        research_session = await self.repository.get_workflow_session(
+            research_id,
+        )
 
         if research_session is None:
             logger.warning(
@@ -113,15 +117,20 @@ class ResearchService:
     async def resume_research(
         self,
         research_id: UUID,
+        *,
+        user_id: UUID,
     ) -> ResearchSession | None:
-        """Resume a research workflow from its latest persisted checkpoint."""
+        """Resume a workflow owned by ``user_id`` from its latest checkpoint."""
 
         logger.info(
             "research_resume_started",
             extra={"research_id": str(research_id)},
         )
 
-        research_session = await self.get_research_session(research_id)
+        research_session = await self.get_research_session(
+            research_id,
+            user_id=user_id,
+        )
 
         if research_session is None:
             logger.warning(
@@ -257,10 +266,15 @@ class ResearchService:
     async def get_research_status(
         self,
         research_id: UUID,
+        *,
+        user_id: UUID,
     ) -> dict | None:
-        """Return the current persisted status and progress."""
+        """Return status and progress for a session owned by ``user_id``."""
 
-        research_session = await self.get_research_session(research_id)
+        research_session = await self.get_research_session(
+            research_id,
+            user_id=user_id,
+        )
 
         if research_session is None:
             return None
@@ -311,21 +325,29 @@ class ResearchService:
     async def get_research_session(
         self,
         research_id: UUID,
+        *,
+        user_id: UUID,
     ) -> ResearchSession | None:
-        """Retrieve a research session by ID."""
+        """Retrieve a session by ID only when ``user_id`` owns it."""
 
-        return await self.repository.get_by_id(research_id)
+        return await self.repository.get_by_id(research_id, user_id=user_id)
 
-    async def list_research_sessions(self) -> list[ResearchSession]:
-        """Retrieve all research sessions."""
+    async def list_research_sessions(
+        self,
+        *,
+        user_id: UUID,
+    ) -> list[ResearchSession]:
+        """Retrieve the sessions owned by ``user_id``."""
 
-        return await self.repository.list()
+        return await self.repository.list(user_id=user_id)
 
     async def delete_research_session(
         self,
         research_id: UUID,
+        *,
+        user_id: UUID,
     ) -> bool:
-        """Delete a research session."""
+        """Delete a session owned by ``user_id``."""
 
-        return await self.repository.delete(research_id)
+        return await self.repository.delete(research_id, user_id=user_id)
         

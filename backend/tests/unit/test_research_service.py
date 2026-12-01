@@ -1,11 +1,13 @@
-from app.models import research_session
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
 from app.models.research_session import ResearchSession
 from app.repositories.research_session import ResearchSessionRepository
 from app.services.research import ResearchService
+
+OWNER_ID = uuid4()
 
 
 @pytest.mark.asyncio
@@ -20,13 +22,15 @@ async def test_create_research_session() -> None:
     repository.create.return_value = expected
 
     result = await service.create_research_session(
-        "How does AI affect software engineering jobs?"
+        "How does AI affect software engineering jobs?",
+        user_id=OWNER_ID,
     )
 
     assert result is expected
 
     repository.create.assert_awaited_once_with(
-        "How does AI affect software engineering jobs?"
+        "How does AI affect software engineering jobs?",
+        user_id=OWNER_ID,
     )
 
 
@@ -43,11 +47,17 @@ async def test_get_research_session() -> None:
 
     research_id = expected.id
 
-    result = await service.get_research_session(research_id)
+    result = await service.get_research_session(
+        research_id,
+        user_id=OWNER_ID,
+    )
 
     assert result is expected
 
-    repository.get_by_id.assert_awaited_once_with(research_id)
+    repository.get_by_id.assert_awaited_once_with(
+        research_id,
+        user_id=OWNER_ID,
+    )
 
 
 @pytest.mark.asyncio
@@ -61,11 +71,17 @@ async def test_get_missing_research_session() -> None:
         question="Missing session"
     ).id
 
-    result = await service.get_research_session(research_id)
+    result = await service.get_research_session(
+        research_id,
+        user_id=OWNER_ID,
+    )
 
     assert result is None
 
-    repository.get_by_id.assert_awaited_once_with(research_id)
+    repository.get_by_id.assert_awaited_once_with(
+        research_id,
+        user_id=OWNER_ID,
+    )
 
 
 @pytest.mark.asyncio
@@ -80,11 +96,11 @@ async def test_list_research_sessions() -> None:
 
     repository.list.return_value = expected
 
-    result = await service.list_research_sessions()
+    result = await service.list_research_sessions(user_id=OWNER_ID)
 
     assert result == expected
 
-    repository.list.assert_awaited_once()
+    repository.list.assert_awaited_once_with(user_id=OWNER_ID)
 
 
 @pytest.mark.asyncio
@@ -98,11 +114,17 @@ async def test_delete_research_session() -> None:
         question="Question to delete"
     ).id
 
-    result = await service.delete_research_session(research_id)
+    result = await service.delete_research_session(
+        research_id,
+        user_id=OWNER_ID,
+    )
 
     assert result is True
 
-    repository.delete.assert_awaited_once_with(research_id)
+    repository.delete.assert_awaited_once_with(
+        research_id,
+        user_id=OWNER_ID,
+    )
 
 
 @pytest.mark.asyncio
@@ -115,7 +137,7 @@ async def test_run_research_persists_workflow_result(
     research_session = ResearchSession(
         question="What are the effects of AI automation?",
     )
-    repository.get_by_id.return_value = research_session
+    repository.get_workflow_session.return_value = research_session
 
     saved_session = ResearchSession(
         question="What are the effects of AI automation?",
@@ -183,7 +205,7 @@ async def test_run_research_persists_workflow_result(
 
     assert result is saved_session
 
-    repository.get_by_id.assert_awaited_once_with(
+    repository.get_workflow_session.assert_awaited_once_with(
         research_session.id,
     )
 
@@ -368,12 +390,16 @@ async def test_resume_research_uses_saved_checkpoint(
         lambda: FakeGraph(),
     )
 
-    result = await service.resume_research(research_session.id)
+    result = await service.resume_research(
+        research_session.id,
+        user_id=OWNER_ID,
+    )
 
     assert result is saved_session
 
     repository.get_by_id.assert_awaited_once_with(
         research_session.id,
+        user_id=OWNER_ID,
     )
 
     repository.get_checkpoint.assert_awaited_once_with(
@@ -415,7 +441,10 @@ async def test_get_research_status_without_checkpoint() -> None:
     repository.get_by_id.return_value = research_session
     repository.get_checkpoint.return_value = None
 
-    result = await service.get_research_status(research_session.id)
+    result = await service.get_research_status(
+        research_session.id,
+        user_id=OWNER_ID,
+    )
 
     assert result == {
         "id": research_session.id,
@@ -431,6 +460,7 @@ async def test_get_research_status_without_checkpoint() -> None:
 
     repository.get_by_id.assert_awaited_once_with(
         research_session.id,
+        user_id=OWNER_ID,
     )
     repository.get_checkpoint.assert_awaited_once_with(
         research_session.id,
@@ -470,7 +500,10 @@ async def test_get_research_status_from_checkpoint() -> None:
     repository.get_by_id.return_value = research_session
     repository.get_checkpoint.return_value = checkpoint
 
-    result = await service.get_research_status(research_session.id)
+    result = await service.get_research_status(
+        research_session.id,
+        user_id=OWNER_ID,
+    )
 
     assert result == {
         "id": research_session.id,
@@ -486,6 +519,7 @@ async def test_get_research_status_from_checkpoint() -> None:
 
     repository.get_by_id.assert_awaited_once_with(
         research_session.id,
+        user_id=OWNER_ID,
     )
     repository.get_checkpoint.assert_awaited_once_with(
         research_session.id,
@@ -504,7 +538,7 @@ async def test_run_research_logs_lifecycle_events(
     research_session = ResearchSession(
         question="What are the effects of AI automation?",
     )
-    repository.get_by_id.return_value = research_session
+    repository.get_workflow_session.return_value = research_session
     repository.save_result.return_value = research_session
 
     class FakeGraph:
@@ -544,3 +578,41 @@ async def test_run_research_logs_lifecycle_events(
             "confidence": 0.95,
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_resume_research_cannot_reach_another_users_session() -> None:
+    """Resume scopes its lookup to the caller, so foreign sessions are not found."""
+    repository = AsyncMock(spec=ResearchSessionRepository)
+    service = ResearchService(repository)
+
+    research_id = uuid4()
+    repository.get_by_id.return_value = None
+
+    result = await service.resume_research(research_id, user_id=OWNER_ID)
+
+    assert result is None
+    repository.get_by_id.assert_awaited_once_with(
+        research_id,
+        user_id=OWNER_ID,
+    )
+    repository.get_checkpoint.assert_not_called()
+    repository.save_result.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_repository_ownership_arguments_are_required() -> None:
+    """No repository call can skip ownership filtering by omitting the owner."""
+    repository = ResearchSessionRepository(AsyncMock())
+
+    with pytest.raises(TypeError):
+        await repository.list()
+
+    with pytest.raises(TypeError):
+        await repository.get_by_id(uuid4())
+
+    with pytest.raises(TypeError):
+        await repository.delete(uuid4())
+
+    with pytest.raises(TypeError):
+        await repository.create("Question without an owner")

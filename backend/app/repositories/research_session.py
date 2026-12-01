@@ -16,11 +16,14 @@ class ResearchSessionRepository:
     async def create(
         self,
         question: str,
+        *,
+        user_id: UUID,
     ) -> ResearchSession:
-        """Create and persist a new research session."""
+        """Create and persist a new research session owned by ``user_id``."""
 
         research_session = ResearchSession(
             question=question,
+            user_id=user_id,
         )
 
         self.session.add(research_session)
@@ -48,7 +51,7 @@ class ResearchSessionRepository:
     ) -> ResearchSession | None:
         """Persist the result of a research workflow."""
 
-        research_session = await self.get_by_id(research_id)
+        research_session = await self.get_workflow_session(research_id)
 
         if research_session is None:
             return None
@@ -78,7 +81,7 @@ class ResearchSessionRepository:
     ) -> ResearchSession | None:
         """Persist the current workflow state for a research session."""
 
-        research_session = await self.get_by_id(research_id)
+        research_session = await self.get_workflow_session(research_id)
 
         if research_session is None:
             return None
@@ -98,7 +101,7 @@ class ResearchSessionRepository:
     ) -> dict | None:
         """Return the persisted workflow state for a research session."""
 
-        research_session = await self.get_by_id(research_id)
+        research_session = await self.get_workflow_session(research_id)
 
         if research_session is None:
             return None
@@ -108,8 +111,34 @@ class ResearchSessionRepository:
     async def get_by_id(
         self,
         research_id: UUID,
+        *,
+        user_id: UUID,
     ) -> ResearchSession | None:
-        """Return a research session by ID."""
+        """Return a session by ID only when it belongs to ``user_id``.
+
+        Ownership is part of the SQL predicate, so sessions owned by another
+        user and legacy sessions with a NULL owner never match.
+        """
+
+        result = await self.session.execute(
+            select(ResearchSession).where(
+                ResearchSession.id == research_id,
+                ResearchSession.user_id == user_id,
+            )
+        )
+
+        return result.scalar_one_or_none()
+
+    async def get_workflow_session(
+        self,
+        research_id: UUID,
+    ) -> ResearchSession | None:
+        """Return a session by ID regardless of owner.
+
+        System-scope accessor for the background workflow runner, which only
+        receives IDs of sessions it was scheduled for. Request paths must use
+        ``get_by_id`` so ownership stays enforced in SQL.
+        """
 
         result = await self.session.execute(
             select(ResearchSession).where(
@@ -121,13 +150,15 @@ class ResearchSessionRepository:
 
     async def list(
         self,
+        *,
+        user_id: UUID,
     ) -> list[ResearchSession]:
-        """Return all research sessions."""
+        """Return the research sessions owned by ``user_id``."""
 
         result = await self.session.execute(
-            select(ResearchSession).order_by(
-                ResearchSession.created_at.desc(),
-            )
+            select(ResearchSession)
+            .where(ResearchSession.user_id == user_id)
+            .order_by(ResearchSession.created_at.desc())
         )
 
         return list(result.scalars().all())
@@ -135,14 +166,17 @@ class ResearchSessionRepository:
     async def delete(
         self,
         research_id: UUID,
+        *,
+        user_id: UUID,
     ) -> bool:
-        """Delete a research session and return whether it existed."""
+        """Delete a session owned by ``user_id`` and return whether it existed."""
 
-        result = await self.session.execute(
-            delete(ResearchSession).where(
-                ResearchSession.id == research_id,
-            )
+        stmt = delete(ResearchSession).where(
+            ResearchSession.id == research_id,
+            ResearchSession.user_id == user_id,
         )
+
+        result = await self.session.execute(stmt)
 
         await self.session.commit()
 

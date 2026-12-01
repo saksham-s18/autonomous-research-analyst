@@ -1,15 +1,35 @@
-from uuid import UUID
 from unittest.mock import patch
+from uuid import UUID
 
 import httpx
 import pytest
 import pytest_asyncio
 
+from app.api.dependencies import get_current_verified_user
+from app.db.session import AsyncSessionLocal
 from app.main import app
+from app.models.user import User
 
 
 @pytest_asyncio.fixture
 async def client():
+    user_id = UUID("00000000-0000-0000-0000-000000000001")
+    async with AsyncSessionLocal() as session:
+        user = await session.get(User, user_id)
+        if not user:
+            user = User(
+                id=user_id,
+                email="test_research_user@example.com",
+                name="Test Researcher",
+                password_hash="fake_hash",
+                is_verified=True,
+            )
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+
+    app.dependency_overrides[get_current_verified_user] = lambda: user
+
     transport = httpx.ASGITransport(app=app)
 
     async with httpx.AsyncClient(
@@ -17,6 +37,8 @@ async def client():
         base_url="http://test",
     ) as client:
         yield client
+
+    app.dependency_overrides.pop(get_current_verified_user, None)
 
 
 @pytest.fixture

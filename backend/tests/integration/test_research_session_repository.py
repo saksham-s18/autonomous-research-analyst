@@ -1,11 +1,28 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import AsyncSessionLocal, engine
+from app.models.user import User
 from app.repositories.research_session import ResearchSessionRepository
+
+
+async def create_owner(session: AsyncSession) -> UUID:
+    """Persist an owner so research sessions satisfy the user foreign key."""
+
+    owner = User(
+        email=f"repo_owner_{uuid4().hex[:12]}@example.com",
+        name="Repository Test Owner",
+        password_hash="not-a-real-hash",
+        is_verified=True,
+    )
+    session.add(owner)
+    await session.commit()
+    await session.refresh(owner)
+
+    return owner.id
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -25,9 +42,11 @@ async def test_create_research_session(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
     research_session = await repository.create(
-        "How does AI affect software engineering jobs?"
+        "How does AI affect software engineering jobs?",
+        user_id=owner_id,
     )
 
     assert research_session.id is not None
@@ -36,7 +55,7 @@ async def test_create_research_session(
     )
     assert research_session.status == "pending"
 
-    await repository.delete(research_session.id)
+    await repository.delete(research_session.id, user_id=owner_id)
 
 
 @pytest.mark.asyncio
@@ -44,12 +63,14 @@ async def test_get_research_session_by_id(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
     created = await repository.create(
-        "What are the economic effects of AI automation in India?"
+        "What are the economic effects of AI automation in India?",
+        user_id=owner_id,
     )
 
-    result = await repository.get_by_id(created.id)
+    result = await repository.get_by_id(created.id, user_id=owner_id)
 
     assert result is not None
     assert result.id == created.id
@@ -57,7 +78,7 @@ async def test_get_research_session_by_id(
         "What are the economic effects of AI automation in India?"
     )
 
-    await repository.delete(created.id)
+    await repository.delete(created.id, user_id=owner_id)
 
 
 @pytest.mark.asyncio
@@ -65,9 +86,11 @@ async def test_get_missing_research_session(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
     result = await repository.get_by_id(
-    UUID("00000000-0000-0000-0000-000000000000")
+    UUID("00000000-0000-0000-0000-000000000000"),
+    user_id=owner_id,
 )
 
     assert result is None
@@ -78,19 +101,26 @@ async def test_list_research_sessions(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
-    first = await repository.create("First research question")
-    second = await repository.create("Second research question")
+    first = await repository.create(
+        "First research question",
+        user_id=owner_id,
+    )
+    second = await repository.create(
+        "Second research question",
+        user_id=owner_id,
+    )
 
-    sessions = await repository.list()
+    sessions = await repository.list(user_id=owner_id)
 
     session_ids = {session.id for session in sessions}
 
     assert first.id in session_ids
     assert second.id in session_ids
 
-    await repository.delete(first.id)
-    await repository.delete(second.id)
+    await repository.delete(first.id, user_id=owner_id)
+    await repository.delete(second.id, user_id=owner_id)
 
 
 @pytest.mark.asyncio
@@ -98,14 +128,18 @@ async def test_delete_research_session(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
-    created = await repository.create("Question to delete")
+    created = await repository.create(
+        "Question to delete",
+        user_id=owner_id,
+    )
 
-    deleted = await repository.delete(created.id)
+    deleted = await repository.delete(created.id, user_id=owner_id)
 
     assert deleted is True
 
-    result = await repository.get_by_id(created.id)
+    result = await repository.get_by_id(created.id, user_id=owner_id)
 
     assert result is None
 
@@ -115,9 +149,11 @@ async def test_save_research_result(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
     created = await repository.create(
-        "How does AI affect software engineering jobs?"
+        "How does AI affect software engineering jobs?",
+        user_id=owner_id,
     )
 
     result = await repository.save_result(
@@ -182,7 +218,7 @@ async def test_save_research_result(
         "AI is changing software engineering workflows."
     )
 
-    await repository.delete(created.id)
+    await repository.delete(created.id, user_id=owner_id)
 
 
 @pytest.mark.asyncio
@@ -190,9 +226,11 @@ async def test_save_and_get_research_checkpoint(
     db_session: AsyncSession,
 ) -> None:
     repository = ResearchSessionRepository(db_session)
+    owner_id = await create_owner(db_session)
 
     created = await repository.create(
-        "How does AI affect software engineering jobs?"
+        "How does AI affect software engineering jobs?",
+        user_id=owner_id,
     )
 
     workflow_state = {
@@ -230,4 +268,4 @@ async def test_save_and_get_research_checkpoint(
     )
     assert checkpoint["research_iterations"] == 1
 
-    await repository.delete(created.id)
+    await repository.delete(created.id, user_id=owner_id)

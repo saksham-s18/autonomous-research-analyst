@@ -2,6 +2,7 @@
 
 from langgraph.graph import END, START, StateGraph
 
+from app.core.research_status import STATUS_SYNTHESIS_FAILED
 from app.graph.nodes import (
     follow_up_node,
     planner_node,
@@ -19,6 +20,15 @@ def route_workflow_entry(state: ResearchState) -> str:
         return "select_subquestion"
 
     return "planner"
+
+
+def route_after_planner(state: ResearchState) -> str:
+    """Route failed planning directly to synthesis for terminal exit."""
+    if state.get("status") == STATUS_SYNTHESIS_FAILED:
+        return "synthesis"
+
+    return "select_subquestion"
+
 
 def build_research_graph():
     """Build the research workflow graph."""
@@ -39,7 +49,14 @@ def build_research_graph():
             "select_subquestion": "select_subquestion",
         },
     )
-    graph.add_edge("planner", "select_subquestion")
+    graph.add_conditional_edges(
+        "planner",
+        route_after_planner,
+        {
+            "select_subquestion": "select_subquestion",
+            "synthesis": "synthesis",
+        },
+    )
     graph.add_edge("select_subquestion", "research")
 
     graph.add_conditional_edges(

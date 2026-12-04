@@ -3,6 +3,8 @@
 from typing import TypedDict
 from uuid import UUID
 
+from app.core.research_status import STATUS_PENDING
+
 
 class ResearchPlan(TypedDict):
     """Structured research plan generated from a research question."""
@@ -71,6 +73,14 @@ class SourceFailure(TypedDict):
     retryable: bool
 
 
+class Degradation(TypedDict):
+    """A non-fatal capability loss recorded during a research workflow."""
+
+    stage: str
+    reason: str
+    detail: str | None
+
+
 class ResearchState(TypedDict):
     """State shared across the autonomous research workflow."""
 
@@ -102,6 +112,9 @@ class ResearchState(TypedDict):
     sufficiency_reasons: list[str]
 
     error: str | None
+    failure_reason: str | None
+
+    degradations: list[Degradation]
 
 
 def create_initial_research_state(
@@ -113,7 +126,7 @@ def create_initial_research_state(
     return {
         "research_id": research_id,
         "question": question,
-        "status": "pending",
+        "status": STATUS_PENDING,
         "research_plan": {
             "goal": question,
             "subquestions": [],
@@ -135,4 +148,6 @@ def create_initial_research_state(
         "sufficiency_score": None,
         "sufficiency_reasons": [],
         "error": None,
+        "failure_reason": None,
+        "degradations": [],
     }

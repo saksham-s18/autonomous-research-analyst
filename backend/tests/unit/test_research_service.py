@@ -137,7 +137,7 @@ async def test_run_research_persists_workflow_result(
     research_session = ResearchSession(
         question="What are the effects of AI automation?",
     )
-    repository.get_workflow_session.return_value = research_session
+    repository.claim_for_execution.return_value = research_session
 
     saved_session = ResearchSession(
         question="What are the effects of AI automation?",
@@ -205,7 +205,7 @@ async def test_run_research_persists_workflow_result(
 
     assert result is saved_session
 
-    repository.get_workflow_session.assert_awaited_once_with(
+    repository.claim_for_execution.assert_awaited_once_with(
         research_session.id,
     )
 
@@ -223,6 +223,9 @@ async def test_run_research_persists_workflow_result(
         sufficiency_reasons=[],
         confidence=0.90,
         final_report="Research report",
+        error=None,
+        failure_reason=None,
+        degradations=[],
     )
 
     assert repository.save_checkpoint.await_count == 2
@@ -425,6 +428,9 @@ async def test_resume_research_uses_saved_checkpoint(
         sufficiency_reasons=[],
         confidence=0.90,
         final_report="Resumed research report",
+        error=None,
+        failure_reason=None,
+        degradations=[],
     )
 
 
@@ -456,6 +462,8 @@ async def test_get_research_status_without_checkpoint() -> None:
             "max_research_iterations": 3,
         },
         "error": None,
+        "failure_reason": None,
+        "degradations": [],
     }
 
     repository.get_by_id.assert_awaited_once_with(
@@ -515,6 +523,8 @@ async def test_get_research_status_from_checkpoint() -> None:
             "max_research_iterations": 3,
         },
         "error": None,
+        "failure_reason": None,
+        "degradations": [],
     }
 
     repository.get_by_id.assert_awaited_once_with(
@@ -538,7 +548,7 @@ async def test_run_research_logs_lifecycle_events(
     research_session = ResearchSession(
         question="What are the effects of AI automation?",
     )
-    repository.get_workflow_session.return_value = research_session
+    repository.claim_for_execution.return_value = research_session
     repository.save_result.return_value = research_session
 
     class FakeGraph:
@@ -578,6 +588,48 @@ async def test_run_research_logs_lifecycle_events(
             "confidence": 0.95,
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_resume_research_skips_already_completed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resume must return early and never re-execute an already completed research session."""
+    repository = AsyncMock(spec=ResearchSessionRepository)
+    service = ResearchService(repository)
+
+    research_session = ResearchSession(
+        question="What are the effects of AI automation?",
+        status="completed",
+        final_report="Original final report",
+        confidence=0.92,
+    )
+
+    repository.get_by_id.return_value = research_session
+
+    build_graph_called = False
+
+    def mock_build_graph():
+        nonlocal build_graph_called
+        build_graph_called = True
+        raise AssertionError("Graph should not be built for completed research")
+
+    monkeypatch.setattr(
+        service,
+        "_build_research_graph",
+        mock_build_graph,
+    )
+
+    result = await service.resume_research(
+        research_session.id,
+        user_id=OWNER_ID,
+    )
+
+    assert result is research_session
+    assert result.status == "completed"
+    assert result.final_report == "Original final report"
+    assert not build_graph_called
+    repository.save_result.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -128,6 +128,15 @@ class Settings(BaseSettings):
     evidence_max_input_chars: int = 4000
     evidence_max_concurrency: int = 1
 
+    research_workflow_timeout_seconds: float = Field(
+        default=900.0,
+        gt=0,
+        description=(
+            "Maximum wall-clock duration of a single research workflow run "
+            "before it is cancelled and marked as timed out."
+        ),
+    )
+
     # Outbound fetch security limits (SSRF guard + response budgets)
     fetch_timeout_seconds: float = 15.0
     fetch_max_redirects: int = 5

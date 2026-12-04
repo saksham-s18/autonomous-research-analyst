@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.research_status import STATUS_PENDING
 from app.db.base import Base
 
 
@@ -30,7 +31,7 @@ class ResearchSession(Base):
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        default="pending",
+        default=STATUS_PENDING,
     )
 
     workflow_state: Mapped[dict | None] = mapped_column(
@@ -81,6 +82,18 @@ class ResearchSession(Base):
     )
     final_report: Mapped[str | None] = mapped_column(
         Text,
+        nullable=True,
+    )
+    error: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    failure_reason: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    degradations: Mapped[list | None] = mapped_column(
+        JSONB,
         nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(

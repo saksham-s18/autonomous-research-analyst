@@ -353,7 +353,9 @@ async def test_research_workflow_handles_evidence_agent_failures(
 
     result = await graph.ainvoke(state)
 
-    assert result["status"] == "synthesizing"
+    assert result["status"] == "synthesis_failed"
+    assert result["error"] == "Insufficient evidence collected for synthesis."
+    assert result["final_report"] is None
     assert len(result["sources"]) == 4
     assert len(result["evidence"]) == 0
     assert len(result["source_failures"]) == 4
@@ -529,6 +531,9 @@ async def test_synthesis_marks_insufficient_research() -> None:
 
     result = await nodes.synthesis_node(state)
 
+    assert result["status"] == "synthesis_failed"
+    assert result["error"] == "Insufficient evidence collected for synthesis."
+    assert result["final_report"] is None
     assert result["sufficiency_score"] == 0.0
     assert result["sufficiency_reasons"] == [
         "No evidence was collected.",
@@ -1197,4 +1202,176 @@ async def test_research_node_discards_zero_relevance_evidence(
     result = await nodes.research_node(state)
 
     assert result["evidence"] == []
+
+
+@pytest.mark.asyncio
+async def test_planner_node_handles_provider_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Planner node must catch LLM failures, log, and return synthesis_failed."""
+    class FailingPlanner:
+        async def create_plan(self, question: str):
+            raise RuntimeError("Primary and fallback LLM failed")
+
+    monkeypatch.setattr(
+        nodes,
+        "create_planner_agent",
+        lambda: FailingPlanner(),
+    )
+
+    state = {
+        "research_id": uuid4(),
+        "question": "What are the effects of quantum computing?",
+        "status": "pending",
+        "research_plan": {"goal": "", "subquestions": []},
+        "current_subquestion": None,
+        "completed_subquestions": [],
+        "follow_up_subquestions": [],
+        "research_iterations": 0,
+        "max_research_iterations": 3,
+        "evidence": [],
+        "sources": [],
+        "citations": [],
+        "source_failures": [],
+        "retry_urls": [],
+        "conflicts": [],
+        "draft_report": None,
+        "final_report": None,
+        "confidence": None,
+        "sufficiency_score": None,
+        "sufficiency_reasons": [],
+        "error": None,
+    }
+
+    result = await nodes.planner_node(state)
+
+    assert result["status"] == "synthesis_failed"
+    assert "Failed to generate research plan" in result["error"]
+    assert "Primary and fallback LLM failed" in result["error"]
+    assert result["research_plan"]["subquestions"] == []
+
+
+@pytest.mark.asyncio
+async def test_research_node_handles_search_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Research node must catch search API failure and return synthesis_failed."""
+    class FailingResearchAgent:
+        async def research(self, subquestion: str, max_results: int = 5):
+            raise RuntimeError("Tavily API quota exhausted")
+
+    monkeypatch.setattr(
+        nodes,
+        "create_research_agent",
+        lambda: FailingResearchAgent(),
+    )
+
+    state = {
+        "research_id": uuid4(),
+        "question": "What are the effects of quantum computing?",
+        "status": "researching",
+        "research_plan": {
+            "goal": "What are the effects of quantum computing?",
+            "subquestions": ["How does quantum cryptography work?"],
+        },
+        "current_subquestion": "How does quantum cryptography work?",
+        "completed_subquestions": [],
+        "follow_up_subquestions": [],
+        "research_iterations": 0,
+        "max_research_iterations": 3,
+        "evidence": [],
+        "sources": [],
+        "citations": [],
+        "source_failures": [],
+        "retry_urls": [],
+        "conflicts": [],
+        "draft_report": None,
+        "final_report": None,
+        "confidence": None,
+        "sufficiency_score": None,
+        "sufficiency_reasons": [],
+        "error": None,
+    }
+
+    result = await nodes.research_node(state)
+
+    assert result["status"] == "synthesis_failed"
+    assert "Search service failed" in result["error"]
+    assert "Tavily API quota exhausted" in result["error"]
+    assert result["current_subquestion"] is None
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_handles_conflict_agent_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Conflict agent failure must not crash synthesis; it logs warning and continues with empty conflicts."""
+    class FailingConflictAgent:
+        async def detect(self, subquestion: str, evidence: list):
+            raise RuntimeError("Conflict LLM timeout")
+
+    monkeypatch.setattr(
+        nodes,
+        "create_conflict_agent",
+        lambda: FailingConflictAgent(),
+    )
+    monkeypatch.setattr(
+        nodes,
+        "create_synthesis_agent",
+        lambda: FakeSynthesisAgent(),
+    )
+
+    state = {
+        "research_id": uuid4(),
+        "question": "What are the effects of AI automation?",
+        "status": "researching",
+        "research_plan": {
+            "goal": "What are the effects of AI automation?",
+            "subquestions": ["What are the employment effects?"],
+        },
+        "current_subquestion": None,
+        "completed_subquestions": ["What are the employment effects?"],
+        "follow_up_subquestions": [],
+        "research_iterations": 1,
+        "max_research_iterations": 3,
+        "evidence": [
+            {
+                "evidence_id": "E1",
+                "subquestion": "What are the employment effects?",
+                "claim": "AI changes employment.",
+                "supporting_text": "Employment changes under automation.",
+                "source_url": "https://example.com/source1",
+                "relevance": 0.90,
+                "confidence": 0.85,
+                "evidence_score": 0.87,
+            },
+            {
+                "evidence_id": "E2",
+                "subquestion": "What are the employment effects?",
+                "claim": "AI boosts productivity.",
+                "supporting_text": "Productivity gains observed.",
+                "source_url": "https://example.com/source2",
+                "relevance": 0.85,
+                "confidence": 0.80,
+                "evidence_score": 0.82,
+            },
+        ],
+        "sources": [],
+        "citations": [],
+        "source_failures": [],
+        "retry_urls": [],
+        "conflicts": [],
+        "draft_report": None,
+        "final_report": None,
+        "confidence": None,
+        "sufficiency_score": None,
+        "sufficiency_reasons": [],
+        "error": None,
+    }
+
+    result = await nodes.synthesis_node(state)
+
+    assert result["status"] == "completed"
+    assert result["conflicts"] == []
+    assert result["final_report"] is not None
 

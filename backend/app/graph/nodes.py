@@ -9,6 +9,19 @@ from app.agents.planner import PlannerAgent
 from app.agents.researcher import ResearchAgent
 from app.agents.synthesis import SynthesisAgent
 from app.core.config import settings
+from app.core.error_sanitize import sanitize_error_message
+from app.core.research_status import (
+    DEGRADATION_CONFLICT_DETECTION,
+    FAILURE_INSUFFICIENT_EVIDENCE,
+    FAILURE_PLANNING_ERROR,
+    FAILURE_SEARCH_ERROR,
+    FAILURE_SYNTHESIS_ERROR,
+    STAGE_SYNTHESIS,
+    STATUS_COMPLETED,
+    STATUS_PLANNING,
+    STATUS_RESEARCHING,
+    STATUS_SYNTHESIS_FAILED,
+)
 from app.graph.state import ResearchState
 from app.llm.factory import (
     create_evidence_llm_client,
@@ -48,7 +61,31 @@ async def planner_node(state: ResearchState) -> ResearchState:
 
     planner = create_planner_agent()
 
-    plan = await planner.create_plan(state["question"])
+    try:
+        plan = await planner.create_plan(state["question"])
+    except Exception as exc:  # noqa: BLE001
+        sanitized_error = sanitize_error_message(str(exc))
+        logger.error(
+            "planner_node_failed",
+            extra={
+                "research_id": str(state.get("research_id")),
+                "error": sanitized_error,
+            },
+        )
+        return {
+            **state,
+            "status": STATUS_SYNTHESIS_FAILED,
+            "failure_reason": FAILURE_PLANNING_ERROR,
+            "error": f"Failed to generate research plan: {sanitized_error}",
+            "research_plan": {
+                "goal": state["question"],
+                "subquestions": [],
+            },
+            "current_subquestion": None,
+            "completed_subquestions": [],
+            "research_iterations": 0,
+            "max_research_iterations": 3,
+        }
 
     logger.info(
         "planner_node_completed",
@@ -60,7 +97,7 @@ async def planner_node(state: ResearchState) -> ResearchState:
 
     return {
         **state,
-        "status": "planning",
+        "status": STATUS_PLANNING,
         "research_plan": {
             "goal": plan.goal,
             "subquestions": plan.subquestions,
@@ -122,12 +159,15 @@ def follow_up_node(state: ResearchState) -> ResearchState:
             follow_up.question,
         ],
         "current_subquestion": None,
-        "status": "researching",
+        "status": STATUS_RESEARCHING,
     }
 
 
 def select_subquestion_node(state: ResearchState) -> ResearchState:
     """Select the next unanswered research subquestion."""
+
+    if state.get("status") == STATUS_SYNTHESIS_FAILED:
+        return state
 
     subquestions = state["research_plan"]["subquestions"]
 
@@ -141,7 +181,7 @@ def select_subquestion_node(state: ResearchState) -> ResearchState:
         return {
             **state,
             "current_subquestion": remaining_planned[0],
-            "status": "researching",
+            "status": STATUS_RESEARCHING,
         }
 
     remaining_follow_ups = [
@@ -154,7 +194,7 @@ def select_subquestion_node(state: ResearchState) -> ResearchState:
         return {
             **state,
             "current_subquestion": remaining_follow_ups[0],
-            "status": "researching",
+            "status": STATUS_RESEARCHING,
         }
 
     return {
@@ -199,12 +239,15 @@ def create_conflict_agent() -> ConflictAgent:
 async def research_node(state: ResearchState) -> ResearchState:
     """Research the current subquestion and extract evidence."""
 
+    if state.get("status") == STATUS_SYNTHESIS_FAILED:
+        return state
+
     current = state["current_subquestion"]
 
     if current is None:
         return {
             **state,
-            "status": "researching",
+            "status": STATUS_RESEARCHING,
         }
 
     research_iterations = state["research_iterations"] + 1
@@ -241,11 +284,29 @@ async def research_node(state: ResearchState) -> ResearchState:
                 "iteration": research_iterations,
             },
         )
-        results = await researcher.research(
-            current,
-            max_results=5,
-        )
-        results = deduplicate_search_results(results)
+        try:
+            results = await researcher.research(
+                current,
+                max_results=5,
+            )
+            results = deduplicate_search_results(results)
+        except Exception as exc:  # noqa: BLE001
+            sanitized_error = sanitize_error_message(str(exc))
+            logger.error(
+                "research_search_failed",
+                extra={
+                    "research_id": str(state.get("research_id")),
+                    "subquestion": current,
+                    "error": sanitized_error,
+                },
+            )
+            return {
+                **state,
+                "status": STATUS_SYNTHESIS_FAILED,
+                "current_subquestion": None,
+                "failure_reason": FAILURE_SEARCH_ERROR,
+                "error": f"Search service failed for '{current}': {sanitized_error}",
+            }
 
 
     for result in results:
@@ -448,7 +509,7 @@ async def research_node(state: ResearchState) -> ResearchState:
 
     return {
         **state,
-        "status": "researching",
+        "status": STATUS_RESEARCHING,
         "completed_subquestions": completed,
         "research_iterations": research_iterations,
         "sources": [
@@ -463,6 +524,9 @@ async def research_node(state: ResearchState) -> ResearchState:
 
 def route_after_research(state: ResearchState) -> str:
     """Decide whether research should continue or synthesis should begin."""
+
+    if state.get("status") == STATUS_SYNTHESIS_FAILED:
+        return "synthesis"
 
     if (
         state["retry_urls"]
@@ -521,6 +585,9 @@ def route_after_research(state: ResearchState) -> str:
 async def synthesis_node(state: ResearchState) -> ResearchState:
     """Detect conflicts, synthesize findings, and build citations."""
 
+    if state.get("status") == STATUS_SYNTHESIS_FAILED:
+        return state
+
     if len(state["evidence"]) < 2:
         sufficiency = evaluate_research_sufficiency(
             evidence=state["evidence"],
@@ -535,19 +602,24 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
 
         return {
             **state,
-            "status": "synthesizing",
+            "status": STATUS_SYNTHESIS_FAILED,
             "current_subquestion": None,
             "draft_report": None,
+            "final_report": None,
             "citations": citations,
             "finding_citations": [],
             "conflicts": [],
             "sufficiency_score": sufficiency.score,
             "sufficiency_reasons": list(sufficiency.reasons),
+            "error": "Insufficient evidence collected for synthesis.",
+            "failure_reason": FAILURE_INSUFFICIENT_EVIDENCE,
+            "degradations": list(state.get("degradations") or []),
         }
 
     conflict_agent = create_conflict_agent()
 
     conflicts = []
+    conflict_degradations: list[dict] = []
 
     subquestions = state["research_plan"]["subquestions"]
 
@@ -561,10 +633,28 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
         if len(subquestion_evidence) < 2:
             continue
 
-        detected = await conflict_agent.detect(
-            subquestion=subquestion,
-            evidence=subquestion_evidence,
-        )
+        try:
+            detected = await conflict_agent.detect(
+                subquestion=subquestion,
+                evidence=subquestion_evidence,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "conflict_detection_failed",
+                extra={
+                    "research_id": str(state.get("research_id")),
+                    "subquestion": subquestion,
+                    "error": sanitize_error_message(str(exc)),
+                },
+            )
+            detected = []
+            conflict_degradations.append(
+                {
+                    "stage": STAGE_SYNTHESIS,
+                    "reason": DEGRADATION_CONFLICT_DETECTION,
+                    "detail": subquestion,
+                }
+            )
 
         conflicts.extend(
             {
@@ -604,14 +694,14 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
             "synthesis_generation_failed",
             extra={
                 "research_id": str(state.get("research_id")),
-                "error": str(exc),
+                "error": sanitize_error_message(str(exc)),
             },
         )
 
         return {
 
             **state,
-            "status": "synthesis_failed",
+            "status": STATUS_SYNTHESIS_FAILED,
             "current_subquestion": None,
             "draft_report": None,
             "final_report": None,
@@ -620,7 +710,12 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
             "citations": citations,
             "sufficiency_score": sufficiency.score,
             "sufficiency_reasons": list(sufficiency.reasons),
-            "error": str(exc),
+            "error": sanitize_error_message(str(exc)),
+            "failure_reason": FAILURE_SYNTHESIS_ERROR,
+            "degradations": [
+                *(state.get("degradations") or []),
+                *conflict_degradations,
+            ],
         }
 
     finding_citations = map_findings_to_citations(
@@ -642,7 +737,7 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
 
     return {
         **state,
-        "status": "completed",
+        "status": STATUS_COMPLETED,
 
         "current_subquestion": None,
         "draft_report": result.executive_summary,
@@ -661,6 +756,12 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
         "sufficiency_score": sufficiency.score,
         "sufficiency_reasons": list(sufficiency.reasons),
         "confidence": result.confidence,
+        "error": None,
+        "failure_reason": None,
+        "degradations": [
+            *(state.get("degradations") or []),
+            *conflict_degradations,
+        ],
     }
 
 

@@ -36,6 +36,13 @@ class ResearchResponse(BaseModel):
     citations: list | None = None
     conflicts: list | None = None
 
+    # Failure and degradation details. Nullable for rows created before the
+    # failure contract existed and for successful sessions.
+    error: str | None = None
+    failure_reason: str | None = None
+    degradations: list | None = None
+
+
 class ResearchProgress(BaseModel):
     """Progress information for a research workflow."""
 
@@ -52,3 +59,5 @@ class ResearchStatusResponse(BaseModel):
     status: str
     progress: ResearchProgress
     error: str | None
+    failure_reason: str | None = None
+    degradations: list = Field(default_factory=list)

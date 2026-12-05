@@ -134,9 +134,13 @@ class ResearchSessionRepository:
     ) -> ResearchSession | None:
         """Persist the result of a research workflow.
 
-        The write is skipped for a session that is already terminal, so a late
-        result cannot overwrite a failure and cannot replace a completed one.
-        A written result also mirrors its resolved status into the checkpoint,
+        A failure is terminal, so a late result can never overwrite it. The
+        normal completion path is different: the workflow checkpoints its
+        final ``completed`` chunk before it stores the result, so the status
+        column already reads ``completed`` when this write arrives. That
+        payload is stored, but a result that is already stored is never
+        replaced, so a late duplicate cannot erase completed findings. A
+        written result also mirrors its resolved status into the checkpoint,
         so the status column and the stored checkpoint agree afterwards.
         """
 
@@ -145,10 +149,22 @@ class ResearchSessionRepository:
         if research_session is None:
             return None
 
-        # A late result must never overwrite a terminal write. Holding the
-        # row lock makes this check atomic with respect to mark_failed, so the
-        # transaction that gets the lock decides the final outcome.
-        if is_terminal_status(research_session.status):
+        # A failure is terminal: a late result must not clear it or replace
+        # its metadata. Holding the row lock makes this check atomic with
+        # respect to mark_failed, so the transaction that gets the lock
+        # decides the final outcome.
+        if research_session.status == STATUS_SYNTHESIS_FAILED:
+            await self.session.commit()
+            return research_session
+
+        # The completion write lands after the final ``completed`` chunk was
+        # checkpointed, so the session is already terminal here. Store the
+        # payload that a completed session has not stored yet, and leave an
+        # already stored result untouched so a duplicate cannot replace it.
+        if (
+            research_session.status == STATUS_COMPLETED
+            and research_session.final_report is not None
+        ):
             await self.session.commit()
             return research_session
 

@@ -1,7 +1,10 @@
+import pytest
+
 from app.tools.citations import (
     build_citations,
     map_findings_to_citations,
 )
+
 
 def test_build_citations_deduplicates_source_urls() -> None:
     evidence = [
@@ -73,3 +76,63 @@ def test_map_findings_to_citations() -> None:
         [1, 2],
         [1],
     ]
+
+
+def test_map_findings_to_citations_handles_finding_without_evidence() -> None:
+    """A finding that cites no evidence maps to an empty citation list."""
+
+    evidence = [
+        {
+            "evidence_id": "E1",
+            "source_url": "https://example.com/source-a",
+        },
+    ]
+
+    findings = [
+        {
+            "claim": "Unsourced finding",
+            "evidence_ids": [],
+        },
+    ]
+
+    citations = build_citations(evidence)
+
+    result = map_findings_to_citations(
+        findings,
+        evidence,
+        citations,
+    )
+
+    assert result == [[]]
+
+
+def test_map_findings_to_citations_rejects_unknown_evidence_ids() -> None:
+    """An evidence ID missing from the evidence list is a contract error.
+
+    The synthesis validation layer rejects an unknown evidence ID before
+    mapping runs, so this tool treats one as a programming error instead of
+    silently emitting a partial alignment.
+    """
+
+    evidence = [
+        {
+            "evidence_id": "E1",
+            "source_url": "https://example.com/source-a",
+        },
+    ]
+
+    findings = [
+        {
+            "claim": "Finding citing missing evidence",
+            "evidence_ids": ["E9"],
+        },
+    ]
+
+    citations = build_citations(evidence)
+
+    with pytest.raises(KeyError):
+        map_findings_to_citations(
+            findings,
+            evidence,
+            citations,
+        )
